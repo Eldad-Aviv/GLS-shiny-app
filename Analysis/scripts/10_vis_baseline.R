@@ -4,6 +4,11 @@ feature_map <- c(token="Lexical (Token)",lemma="Lexical (Lemma)",pos="Syntactic 
 corpus_lookup <- c(Artwalk="Artwalk - Navigation Instructions", CANDOR="CANDOR - Video-Chat Mingling",
                    Switchboard="Switchboard - Telephone Conversations", LF_Podcast="Lex Fridman Podcast")
 fit_auc <- function(x,y,family) {
+  # Concentrated similarity scores can make the slope and intercept hard to
+  # distinguish numerically. Rescale within this draw, keeping the same model,
+  # observations and ordering. A constant score gives an intercept-only fit.
+  spread <- stats::sd(x)
+  x <- if (spread > 0) (x - mean(x)) / spread else rep(0, length(x))
   warnings <- character()
   fit <- withCallingHandlers(
     stats::glm.fit(cbind(1,x),y,family=family,control=stats::glm.control(maxit=100L)),
@@ -11,7 +16,8 @@ fit_auc <- function(x,y,family) {
       warnings <<- unique(c(warnings,conditionMessage(w)))
       invokeRestart("muffleWarning")
     })
-  if (!fit$converged || length(fit$fitted.values)!=length(y) || any(!is.finite(fit$fitted.values)))
+  if (!fit$converged || !is.finite(fit$deviance) || fit$deviance > fit$null.deviance + 1e-7 ||
+      length(fit$fitted.values)!=length(y) || any(!is.finite(fit$fitted.values)))
     stop("Failed bootstrap logistic fit. ",paste(warnings,collapse=" | "))
   r <- pROC::roc(y,fit$fitted.values,levels=c(0,1),direction="auto",na.rm=FALSE,quiet=TRUE)
   # Compare against the original fitted-probability calculation. The inverse logit
